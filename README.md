@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AAKSHA — AI-powered personal photography coach
 
-## Getting Started
+*See better. Frame better. Capture beautifully.*
 
-First, run the development server:
+Upload or capture a photo, choose a goal (portrait, social, travel, professional, casual, group, creative) and get
+image-specific coaching from Google Gemini on composition, lighting, pose and background. You then get three priorities,
+a retake plan and a checklist, and can compare a retake against the original.
+
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local   # then put your key in GEMINI_API_KEY
+npm run dev                  # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Production build: `npm run build && npm start`. Checks: `npm run lint`, `npx tsc --noEmit`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Name | Required | Notes |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | yes | Server-side only. Get one at https://aistudio.google.com/apikey |
+| `GEMINI_MODEL` | no | Defaults to `gemini-3.8-flash` (the only model checked so far). Another model must support image input and structured JSON output. |
 
-## Learn More
+## Deploy to Vercel
 
-To learn more about Next.js, take a look at the following resources:
+1. Push the repo to GitHub (`.env.local` is git-ignored).
+2. Import it in Vercel. The framework (Next.js) is detected automatically.
+3. Add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`) under **Settings → Environment Variables**.
+4. Deploy. The API routes run as Node functions with `maxDuration = 60`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## How it works
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `app/api/analyze` and `app/api/compare` are server routes. They check the goal and size limits, sniff the real image type from
+  its first bytes, call Gemini with a JSON schema (`lib/prompts.ts`), then validate the reply (`lib/validation.ts`) before
+  returning it. If the reply is malformed, or Gemini returns a temporary 500/503/504, the route retries once and then shows an
+  error. It never falls back to made-up results.
+- `lib/gemini.ts` calls Google's official OpenAI-compatible Gemini endpoint
+  (`https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`) with plain `fetch`, sending the key as
+  `Authorization: Bearer <GEMINI_API_KEY>` from the server only. Photos are sent as base64 data URLs.
+- If your environment reaches the internet through an HTTPS proxy, start Node with `NODE_USE_ENV_PROXY=1`
+  (Node ≥ 22.21): Node's built-in `fetch` otherwise ignores `HTTPS_PROXY`. Vercel and most local machines don't need this.
+- Photos are resized in the browser to ≤1600 px JPEG (which also strips EXIF/GPS), staying under Vercel's 4.5 MB request limit.
+- Session history keeps text summaries only, in `localStorage`. Photos are never stored, and the server never logs image data.
+- The camera is requested (video only, no mic) only after the user taps **Use camera**, and is released when the camera view closes.
 
-## Deploy on Vercel
+## Structure
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```
+app/            page.tsx (home) · coach/ · learn/ · history/ · api/analyze · api/compare
+components/     Hero, CapabilityDemo, CoachSession, GoalSelector, PhotoUploader, CameraCapture,
+                AnalysisProgress, AnalysisResults, CompositionAnalysis, LightingAnalysis,
+                PoseRecommendations, ImprovementGuide, RetakeCompare, SessionHistory, …
+lib/            gemini.ts · prompts.ts · validation.ts · types.ts · image.ts · history.ts · client.ts
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Homepage photography is loaded from Unsplash. Each image has a styled placeholder in case it fails to load.
